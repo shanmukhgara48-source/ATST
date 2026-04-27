@@ -1,0 +1,66 @@
+# ── Maven / Java build output ─────────────────────────────────────────────────
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+hs_err_pid*.log
+replay_pid*.log
+
+# ── IDE & editor ──────────────────────────────────────────────────────────────
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.eclipse/
+.project
+.classpath
+.settings/
+.factorypath
+*.swp
+*.swo
+*~
+
+# ── Node / Electron (ATST-Desktop) ────────────────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+dist/
+dist-electron/
+out/
+build/
+.vite/
+.cache/
+
+# ── OS-generated ──────────────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ── Environment & secrets ─────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# ── ATST runtime artefacts ────────────────────────────────────────────────────
+logs/
+*.log
+.sync_state.journal
+*.synctmp
+test_write.txt
+__pycache__/
+*.pyc
+
+# ── Demo working directories ──────────────────────────────────────────────────
+HOD_Demo/
+HOD_Backup/
