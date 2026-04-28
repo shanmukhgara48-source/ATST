@@ -1,5 +1,15 @@
 # ATST — Auto Backup & Sync Tool
 
+[![CI](https://github.com/shanmukhgara48-source/ATST/actions/workflows/ci.yml/badge.svg)](https://github.com/shanmukhgara48-source/ATST/actions/workflows/ci.yml)
+[![Java 17](https://img.shields.io/badge/Java-17-orange?logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/17/)
+[![Maven](https://img.shields.io/badge/Maven-3.8+-C71A36?logo=apachemaven&logoColor=white)](https://maven.apache.org/)
+[![Electron](https://img.shields.io/badge/Electron-31-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Tests](https://img.shields.io/badge/tests-23%2F23%20passing-brightgreen)](./auto_demo.sh)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-blue)]()
+[![Status](https://img.shields.io/badge/status-active-success)]()
+
 A real-time, intelligent file backup system that demonstrates core Operating Systems concepts through a live Electron dashboard. Files are detected, prioritised, deduplicated, and synced automatically the moment they change.
 
 ---
@@ -144,6 +154,41 @@ max.file.size.gb=2          # Files above this are skipped entirely
 ```
 
 **Files always ignored** (hardcoded): `.env`, `.tmp`, `.log`, `.lock`, `.DS_Store`, `Thumbs.db`, hidden files (dot-prefix)
+
+---
+
+## Dry-Run Mode
+
+Want to preview what *would* be synced without touching the destination? Use `--dry-run`:
+
+```bash
+java -jar target/auto-backup-sync-tool.jar \
+     --source ~/Desktop/HOD_Demo \
+     --dest   ~/Desktop/HOD_Backup \
+     --dry-run
+```
+
+Every step of the pipeline still runs (event detection, filtering, debounce, registry lookup, SHA-256 dedup) — only the final write/delete is skipped. Useful for validating ignore patterns before committing to a real run. Each potential mutation is logged as `DRY-RUN  WOULD COPY: …` or `DRY-RUN  WOULD DELETE: …`.
+
+---
+
+## Chaos Mode (Pedagogical Fault Injection)
+
+Want to *see* the retry mechanism kick in on the live dashboard? Run with `--chaos`:
+
+```bash
+java -jar target/auto-backup-sync-tool.jar \
+     --source ~/Desktop/HOD_Demo \
+     --dest   ~/Desktop/HOD_Backup \
+     --chaos --chaos-rate 0.30
+```
+
+Every copy will now fail synthetically with a 30% probability. The injected errors classify as `TRANSIENT`, so you'll watch tasks retry at 1 s → 2 s → 4 s and either eventually succeed or be classified `PERMANENT` after 3 attempts. Perfect for demonstrating exponential back-off in front of an audience.
+
+| Flag | Meaning | Default |
+|------|---------|---------|
+| `--chaos` | Enable fault injection | off |
+| `--chaos-rate <p>` | Probability of failure per copy, in `[0.0, 1.0]` | `0.10` |
 
 ---
 

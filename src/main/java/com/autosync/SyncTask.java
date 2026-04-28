@@ -217,6 +217,11 @@ public class SyncTask implements Runnable {
         }
         if (Files.isDirectory(sourceFile)) return 0L;
 
+        // OS Concept: Fault Injection (Chaos Engineering) — when --chaos is
+        // active, randomly throw a synthetic IOException so the retry path is
+        // exercised on demand.  No-op when chaos mode is disabled.
+        ChaosMonkey.maybeFail(filename);
+
         // SECURITY: reject symlinks that escape the source tree.
         validateSymlinkSafety(sourceFile, sourceDir);
         waitForStableSourceFile();
@@ -263,6 +268,18 @@ public class SyncTask implements Runnable {
                 logger.log("COPY",
                     "Checksum unavailable for '" + filename + "'; copying anyway.");
             }
+        }
+
+        // OS Concept: Read-Only Mount (mount -o ro) — when --dry-run is active,
+        // every preceding step ran (filtering, debounce, registry, SHA-256) so
+        // we can accurately predict what *would* happen, but we stop here
+        // before any write syscall is issued.
+        if (DryRunMode.isEnabled()) {
+            long size = Files.size(sourceFile);
+            logger.log("DRY-RUN",
+                String.format("WOULD COPY: %s → %s  (%s)",
+                    filename, destFile, SyncStats.formatBytes(size)));
+            return 0L;
         }
 
         logger.log("COPY", "Copying: " + filename + " (" + threadName + ")");
@@ -471,6 +488,11 @@ public class SyncTask implements Runnable {
             logger.log("WATCHER",
                 "Delete event for '" + filename
                 + "' but not found in dest — skipping.");
+            return;
+        }
+
+        if (DryRunMode.isEnabled()) {
+            logger.log("DRY-RUN", "WOULD DELETE: " + destFile);
             return;
         }
 

@@ -225,7 +225,8 @@ public class Main {
     private static void validateArgs(String[] args) {
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
-            if ("--source".equals(arg) || "--dest".equals(arg)) {
+            if ("--source".equals(arg) || "--dest".equals(arg)
+                    || "--chaos-rate".equals(arg)) {
                 if (i + 1 >= args.length || args[i + 1].startsWith("--")) {
                     System.err.println("Missing value for " + arg);
                     printUsageAndExit();
@@ -233,9 +234,34 @@ public class Main {
                 i++;
                 continue;
             }
+            if ("--chaos".equals(arg) || "--dry-run".equals(arg)) continue;
             System.err.println("Unknown argument: " + arg);
             printUsageAndExit();
         }
+        if (hasFlag(args, "--dry-run")) {
+            DryRunMode.enable();
+            System.out.println("  ⓘ  DRY-RUN MODE — no writes or deletes will be performed.\n");
+        }
+        // Activate chaos mode if requested.
+        if (hasFlag(args, "--chaos")) {
+            String rateStr = parseArg(args, "--chaos-rate");
+            double rate = 0.10;
+            if (rateStr != null) {
+                try { rate = Double.parseDouble(rateStr); }
+                catch (NumberFormatException e) {
+                    System.err.println("Invalid --chaos-rate: " + rateStr);
+                    printUsageAndExit();
+                }
+            }
+            ChaosMonkey.enable(rate);
+            System.out.printf("  ⚠  CHAOS MODE ENABLED — %.0f%% of copies will fail synthetically.%n%n",
+                rate * 100);
+        }
+    }
+
+    private static boolean hasFlag(String[] args, String flag) {
+        for (String a : args) if (flag.equals(a)) return true;
+        return false;
     }
 
     private static Path resolveSource(String[] args, SyncLogger logger) {
@@ -289,6 +315,7 @@ public class Main {
 
     private static void printUsageAndExit() {
         System.err.println("Usage: java -jar auto-backup-sync-tool.jar --source <dir> --dest <dir>");
+        System.err.println("       java -jar auto-backup-sync-tool.jar [--dry-run] [--chaos] [--chaos-rate 0.0-1.0]");
         System.err.println("       java -jar auto-backup-sync-tool.jar");
         System.exit(2);
     }
