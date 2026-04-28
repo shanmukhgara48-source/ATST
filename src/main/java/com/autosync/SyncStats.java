@@ -83,6 +83,10 @@ public class SyncStats {
     // registry's mtime+size matched (faster than SHA-256; no I/O at all)
     private final AtomicLong registryHits          = new AtomicLong(0);
 
+    // OS Concept: Rename-as-Inode-Relink Accounting — DELETE+CREATE pairs
+    // collapsed into a single in-destination Files.move() (no source re-read).
+    private final AtomicLong renamesOptimized      = new AtomicLong(0);
+
     // ── OS Concept: Live Progress State ──────────────────────────────────────
     // Maps filename → [bytesWritten, totalBytes] for in-flight large-file copies.
     // ConcurrentHashMap: worker threads write; the scheduler thread reads.
@@ -186,6 +190,15 @@ public class SyncStats {
      * no I/O).  Analogous to a TLB hit that avoids a page-table walk.
      */
     public void incrementRegistryHits()         { registryHits.incrementAndGet(); }
+
+    /**
+     * Increments the count of DELETE+CREATE pairs detected as a rename and
+     * collapsed into a single in-destination {@link java.nio.file.Files#move}.
+     * Avoids a full source re-read and re-copy of the renamed file.
+     */
+    public void incrementRenamesOptimized()     { renamesOptimized.incrementAndGet(); }
+
+    public long getRenamesOptimized()           { return renamesOptimized.get(); }
 
     // ── Large-file Progress Tracking ─────────────────────────────────────────
 

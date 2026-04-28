@@ -579,11 +579,15 @@ public class DirectoryWatcher implements Runnable, AutoCloseable {
         else                           eventType = "DELETE";
 
         // ── Rename detection (best-effort) ────────────────────────────────────
+        // OS Concept: Inode Relink — a UNIX rename(2) is a metadata-only
+        // operation that moves a directory entry without copying file data.
+        // When we detect a DELETE+CREATE pair within RENAME_WINDOW_MS *and*
+        // the old destination still exists (i.e., the queued DELETE task has
+        // not yet executed), we collapse the pair into a single in-destination
+        // Files.move() — saving an entire source re-read + re-copy.
         if ("DELETE".equals(eventType)) {
             recentDeleteTimes.put(key, now);
         } else if ("CREATE".equals(eventType)) {
-            // Scan recent deletes for a possible rename partner.
-            // Prune stale entries at the same time.
             String renameCandidate = null;
             for (Map.Entry<String, Long> del : recentDeleteTimes.entrySet()) {
                 if (now - del.getValue() > RENAME_WINDOW_MS) {
@@ -592,12 +596,12 @@ public class DirectoryWatcher implements Runnable, AutoCloseable {
                     renameCandidate = del.getKey();
                 }
             }
-            if (renameCandidate != null) {
-                logger.log("WATCHER",
-                    String.format(
-                        "Possible rename detected: '%s' → '%s'"
-                        + " (processing as CREATE).",
-                        renameCandidate, key));
+            if (renameCandidate != null && tryOptimiseRename(renameCandidate, key)) {
+                // Pair collapsed into a single in-destination move; the queued
+                // DELETE task will short-circuit when it sees the file is gone.
+                recentDeleteTimes.remove(renameCandidate);
+                totalEventsDetected.incrementAndGet();
+                return;
             }
         }
 
@@ -609,6 +613,71 @@ public class DirectoryWatcher implements Runnable, AutoCloseable {
             poolManager, stats, logger, retryManager, fileFilter, registry,
             observer);
         poolManager.submitTask(task);
+    }
+
+    // ── Rename optimisation ───────────────────────────────────────────────────
+
+    /**
+     * Attempts to collapse a detected DELETE→CREATE pair into a single
+     * in-destination {@link Files#move} — i.e., a rename of the existing backup
+     * rather than a delete-and-recopy.
+     *
+     * <p>OS Concept: Inode Relink — a UNIX {@code rename(2)} is a metadata-only
+     * operation; collapsing the pair here means we never re-read the source
+     * file or re-write the destination.</p>
+     *
+     * <p>Returns {@code true} if the destination was successfully renamed
+     * (caller should suppress the CREATE task).  Returns {@code false} on any
+     * failure — caller falls back to the standard delete + create path.</p>
+     */
+    private boolean tryOptimiseRename(String oldKey, String newKey) {
+        Path oldDest = destDir.resolve(oldKey);
+        Path newDest = destDir.resolve(newKey);
+        Path source  = sourceDir.resolve(newKey);
+
+        // Old destination must still exist — if the DELETE task already ran we
+        // cannot rename it; fall through to a normal CREATE.
+        if (!Files.exists(oldDest, LinkOption.NOFOLLOW_LINKS)) return false;
+
+        // Cheap soundness check: source size should match old-dest size for a
+        // pure rename.  A size mismatch means the file was also modified —
+        // safer to do a real copy.
+        try {
+            if (Files.exists(source) && Files.size(source) != Files.size(oldDest)) {
+                return false;
+            }
+        } catch (IOException ignore) {
+            return false;
+        }
+
+        try {
+            Files.createDirectories(newDest.getParent());
+            try {
+                Files.move(oldDest, newDest,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException fallback) {
+                Files.move(oldDest, newDest, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            logger.log("WATCHER",
+                "Rename optimisation failed (" + oldKey + " → " + newKey
+                + "): " + e.getMessage() + " — falling back to copy.");
+            return false;
+        }
+
+        // Update registry: remove old entry, refresh new entry from source mtime/size.
+        registry.remove(oldKey);
+        try {
+            long mtime = Files.getLastModifiedTime(source).toMillis();
+            long size  = Files.size(source);
+            registry.update(newKey, mtime, size);
+        } catch (IOException ignore) { /* registry will refresh on next event */ }
+
+        stats.incrementRenamesOptimized();
+        logger.log("WATCHER",
+            "Rename optimised in-destination: '" + oldKey + "' → '" + newKey + "'");
+        return true;
     }
 
     // ── Directory registration ────────────────────────────────────────────────
